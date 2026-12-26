@@ -1,0 +1,28 @@
+name: Update the board
+on:
+  push: {branches: [main]}
+  schedule: [{cron: '23 * * * *'}]
+  workflow_dispatch:
+permissions: {contents: read, pages: write, id-token: write}
+concurrency: {group: pages, cancel-in-progress: false}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: {name: github-pages, url: '${{ steps.d.outputs.page_url }}'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: npm install --no-save --ignore-scripts ical.js@2.1.0
+      - run: node sync.mjs
+        env:
+          CALENDARS: ${{ secrets.CALENDARS }}
+          BOARD_CODE: ${{ secrets.BOARD_CODE }}
+          NAMES: ${{ secrets.NAMES }}
+          TITLE: ${{ secrets.TITLE }}
+          CAT: ${{ secrets.CAT }}
+      - run: mkdir site && cp index.html site/ && if [ -f data.json ]; then cp data.json site/; fi
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: site}
+      - id: d
+        uses: actions/deploy-pages@v4

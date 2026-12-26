@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>Domestic Departures</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&display=swap">
+<style>
+*{box-sizing:border-box;min-width:0}html,body{margin:0;min-height:100%}
+body{background:#ffcb1f;color:#15130c;font:500 17px/1.45 'Inter Tight',Helvetica,Arial,sans-serif;overflow-x:hidden}
+main{padding:2vh max(16px,2vw) 0}
+.top{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:1.6vh}
+h1{margin:0;font-size:clamp(28px,4.4vw,80px);line-height:1;font-weight:700;letter-spacing:-.025em}
+.clocks{display:flex;text-align:right}.clocks div{margin-left:clamp(16px,3vw,48px)}
+.clocks b{display:block;font-size:clamp(22px,3.2vw,58px);line-height:1;font-variant-numeric:tabular-nums}.clocks span{font-size:clamp(14px,1.1vw,20px)}
+.case{background:#1a1a18;border-radius:10px;padding:clamp(10px,1.2vw,22px);cursor:pointer}canvas{display:block;width:100%}
+#bar{display:flex;flex-wrap:wrap;align-items:center;padding:10px 0;min-height:66px}#bar>*{margin:4px 10px 4px 0}
+button,input{font:inherit;font-size:16px;min-height:46px;border:0;border-radius:6px;padding:0 18px}
+button{background:#15130c;color:#fff;font-weight:600;cursor:pointer}button.alt{background:none;color:#15130c;box-shadow:inset 0 0 0 2px #15130c}
+input{background:#fff6d6;color:#15130c;width:230px}:focus-visible{outline:4px solid #0b57d0;outline-offset:3px}
+#state{font-size:15px;margin-left:auto}#code{display:none;margin:0}#code.on{display:flex}#code button{margin-left:8px}
+.show #bar>*{visibility:hidden}.show.poke #bar>*{visibility:visible}
+@media(max-width:600px){.top{display:block}.clocks{text-align:left;margin-top:10px}.clocks div{margin:0 24px 0 0}#state{margin-left:0}}
+</style></head><body><main id="main">
+<div class="top"><h1 id="title">Domestic Departures</h1><div class="clocks"><div><b id="ny">--:--</b><span>New York</span></div><div><b id="ln">--:--</b><span>London</span></div></div></div>
+<div class="case" id="case"><canvas id="cv" role="img" aria-label="Departures board"></canvas></div>
+<div id="bar"><button id="go">Start the show</button><button class="alt" id="ann">Announcement</button><button class="alt" id="snd">Sound on</button><button class="alt" id="lock">Family code</button>
+<form id="code"><input id="pw" type="password" autocomplete="current-password" aria-label="Family code" placeholder="Family code"><button>Unlock</button></form><span id="state" role="status"></span></div>
+</main><script>
+{
+const $=i=>document.getElementById(i),TZ='Europe/London',DAY=864e5;
+if(new URLSearchParams(location.search).has('test'))window.__t={};
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const fmt=(ms,o,z=TZ)=>new Intl.DateTimeFormat('en-GB',{timeZone:z,...o}).format(ms);
+const hm=(ms,z)=>fmt(ms,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'},z),ymd=ms=>new Intl.DateTimeFormat('sv-SE',{timeZone:TZ}).format(ms);
+const dayGap=(ms,now)=>Math.round((Date.parse(ymd(ms))-Date.parse(ymd(now)))/DAY);
+const clean=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7e]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
+/* ---------- flaps ---------- */
+const CH=" ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:.,-/+>&'!?£#@%()",COL={w:'#f7f5ee',y:'#ffcb1f',g:'#7fe3a1'};
+const cv=$('cv'),cx=cv.getContext('2d');let L={},cells=[],tiles={},raf=0,tv=true;
+const FULL=[['day',3],['time',5],['what',24],['where',14],['status',10]],MID=[['day',3],['time',5],['what',19],['status',10]];
+function layout(){
+  const W=Math.floor($('case').clientWidth-2*parseFloat(getComputedStyle($('case')).paddingLeft));if(W<50)return;
+  tv=W>=560;const phone=W<560,mode=phone?'phone':W<960?'mid':'full',f=mode=='full'?FULL:MID,G=.75;
+  const n=phone?20:f.reduce((a,b)=>a+b[1],0),w=W/(n+(phone?0:(f.length-1)*G)),h=w*1.52,p=h*1.17,head=phone?0:Math.max(20,w*.85);
+  const per=phone?2:1,room=tv?innerHeight-$('case').offsetTop-$('bar').offsetHeight-2*parseFloat(getComputedStyle($('case')).paddingTop)-innerHeight*.03-head:0;
+  let rows=tv?Math.max(3,Math.min(14,Math.floor(room/(p*per))-1)):phone?5:8;
+  const fields=[],pg=phone?p*.32:0;let y=head;const heads=[];
+  for(let r=0;r<rows;r++){
+    const o={};
+    if(phone){o.day=[0,y,3];o.time=[4*w,y,5];o.status=[10*w,y,10];o.what=[0,y+p,20];y+=2*p+pg}
+    else{let x=0;for(const[k,len]of f){o[k]=[x,y,len];if(!r)heads.push([k,x]);x+=len*w+G*w}y+=p}
+    fields.push(o)}
+  y+=p*.35;const lines=phone?2:1,msg=[];
+  for(let i=0;i<lines;i++){msg.push([0,y,Math.floor(W/w+.01)]);y+=p}
+  const H=Math.ceil(y-p+h),d=Math.min(devicePixelRatio||1,2.5);
+  cv.width=W*d;cv.height=H*d;cv.style.height=H+'px';
+  L={W,H,w,h,d,rows,fields,msg,heads,mode,head};tiles={};cells=[];
+  const add=a=>{const c=[];for(let i=0;i<a[2];i++){const q={x:a[0]+i*w,y:a[1],c:0,t:0,k:'w',tk:'w',p:0,wait:0};cells.push(q);c.push(q)}a.c=c};
+  fields.forEach(o=>Object.values(o).forEach(add));msg.forEach(add);
+  chrome();compose();
+}
+function chrome(){cx.setTransform(L.d,0,0,L.d,0,0);cx.fillStyle='#1a1a18';cx.fillRect(0,0,L.W,L.H);
+  cx.fillStyle='#cfcabb';cx.textBaseline='top';cx.textAlign='left';cx.font=`600 ${Math.max(13,L.w*.5)}px 'Inter Tight',Helvetica,sans-serif`;
+  const nm={day:'Day',time:'Time',what:'Destination or event',where:'Place or service',status:'Status'};L.heads.forEach(([k,x])=>cx.fillText(nm[k],x+1,0));cells.forEach(draw)}
+function tile(c,k){const id=c+k;if(tiles[id])return tiles[id];
+  const t=document.createElement('canvas'),d=L.d,w=t.width=Math.ceil(L.w*d),h=t.height=Math.ceil(L.h*d),g=t.getContext('2d'),m=Math.max(1,w*.045);
+  const a=g.createLinearGradient(0,0,0,h);a.addColorStop(0,'#363632');a.addColorStop(.49,'#2b2b28');a.addColorStop(.5,'#232320');a.addColorStop(1,'#2d2d2a');
+  g.fillStyle=a;g.beginPath();g.rect(m,0,w-2*m,h);g.fill();
+  g.fillStyle=COL[k];g.font=`600 ${h*.74}px 'Inter Tight',Helvetica,Arial,sans-serif`;g.textAlign='center';g.textBaseline='alphabetic';
+  g.fillText(CH[c],w/2,h*.765,w*.86);return tiles[id]=t}
+function draw(q){const{w,h}=L,x=q.x,y=q.y,a=tile(q.c,q.k);cx.fillStyle='#1a1a18';cx.fillRect(x,y,w,h);
+  const H=a.height/2,W=a.width,half=h/2;
+  if(q.p<=0||q.p>=1)cx.drawImage(a,x,y,w,h);
+  else{const n=nextOf(q),b=tile(n[0],n[1]);cx.drawImage(b,0,0,W,H,x,y,w,half);cx.drawImage(a,0,H,W,H,x,y+half,w,half);
+    if(q.p<.5){const s=1-q.p*2;cx.drawImage(a,0,0,W,H,x,y+half*(1-s),w,half*s)}
+    else{const s=q.p*2-1;cx.drawImage(b,0,H,W,H,x,y+half,w,half*s)}}
+  cx.fillStyle='#0d0d0c';cx.fillRect(x,y+half-.6,w,1.3)}
+const nextOf=q=>{const c=(q.c+1)%CH.length;return[c,c==q.t?q.tk:q.k]};
+function put(field,text,k='w',row=0){const s=text.slice(0,field[2]).padEnd(field[2]);field.c.forEach((q,i)=>{
+  let t=CH.indexOf(s[i]);if(t<0)t=0;if(q.t==t&&(q.tk==k||!t))return;q.t=t;q.tk=k;
+  if(still){q.c=t;q.k=k;draw(q);return}
+  const far=(t-q.c+CH.length)%CH.length;if(!far){q.k=k;draw(q);return}
+  if(far>20&&q.p==0)q.c=(t-14-(i*7+row*3)%7+CH.length)%CH.length;
+  q.wait=row*55+i*14});if(!raf&&!still){last=performance.now();raf=requestAnimationFrame(run)}}
+let last=0;
+function run(now){const dt=Math.min(now-last,60);last=now;let live=0,hit=0;
+  for(const q of cells){if(q.c==q.t&&q.p==0)continue;live++;if(q.wait>0){q.wait-=dt;continue}
+    q.p+=dt/52;if(q.p>=1){const n=nextOf(q);q.c=n[0];q.k=n[1];q.p=0;hit++}draw(q)}
+  if(hit)click(hit);raf=live?requestAnimationFrame(run):0}
+function clatter(){if(still)return;cells.forEach((q,i)=>{if(q.p==0){q.c=(q.t-6-i*5%9+CH.length)%CH.length;q.wait=(i%60)*9;draw(q)}});if(!raf){last=performance.now();raf=requestAnimationFrame(run)}}
+
+/* ---------- sound ---------- */
+let ac=null,bus,bufs=[],sound=false;
+function click(n){if(!sound||!ac)return;const t=ac.currentTime;for(let i=0;i<Math.min(5,Math.ceil(n/5));i++){
+  const s=ac.createBufferSource(),g=ac.createGain();s.buffer=bufs[Math.random()*bufs.length|0];s.playbackRate.value=.8+Math.random()*.5;g.gain.value=.12+Math.random()*.16;s.connect(g).connect(bus);s.start(t+Math.random()*.016)}}
+function toggleSound(){sound=!sound;if(sound&&!ac){try{ac=new AudioContext();bus=ac.createDynamicsCompressor();bus.connect(ac.destination);
+  for(let v=0;v<5;v++){const n=ac.sampleRate*.028|0,b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0),f=1500+v*320;
+    for(let i=0;i<n;i++){const t=i/ac.sampleRate;d[i]=(Math.random()*2-1)*Math.exp(-t*420)*.8+Math.sin(6.283*f*t)*Math.exp(-t*300)*.35+Math.sin(6.283*210*t)*Math.exp(-t*170)*.4}bufs.push(b)}}catch(e){sound=false}}
+  if(ac&&ac.resume)ac.resume();$('snd').textContent=sound?'Sound off':'Sound on';$('snd').setAttribute('aria-pressed',sound);if(sound)clatter()}
+
+
+/* ---------- the comedy: edit freely ----------
+   Each service has: time, what (24 letters), where (14), then statuses (10 each) that play out in order. */
+const SHOW=[
+['SOON','DAD > SHED','JUST 5 MINUTES','BOARDING|DEPARTED|NO SIGNAL|SEND TEA|SEND CAKE|MOVED IN'],
+['19:00','BINS > KERB','CREW NEEDED','ON TIME|YOUR TURN|NO, YOURS|DISPUTED|RAINING|DAD DID IT'],
+['NOON?','TEENAGER > DOWNSTAIRS','VIA FRIDGE','DELAYED|5 MINUTES|5 MINUTES|GRUNTED|SEEN|WENT BACK'],
+['NOW','THE CAT > OUTSIDE','VIA THE CAT','BOARDING|OUT|IN|OUT|IN|NO REGRETS'],
+['20:00','THERMOSTAT','DO NOT TOUCH','19 C|22 C|19 C|22 C|DAD KNOWS|JUMPERS ON'],
+['NOW','FAMILY > FRONT DOOR','ALL GATES','BOARDING|FORGOT BAG|FORGOT KEY|NEEDS LOO|DELAYED|TOO LATE'],
+['25:61','THE OTHER SOCK','VIA DRYER','IN TRANSIT|REROUTED|NO NEWS|NEW LIFE|HAPPIER'],
+['14:30','GRANDPA, RESTING EYES','SOFA 1A','NOT ASLEEP|WATCHING|SNORING|WATCHING|WHO WON?'],
+['NOW','WIFI > BACK BEDROOM','ONE BAR','ON ITS WAY|NEARLY|LOST|STAND HERE|HOLD STILL|GONE'],
+['10:00','QUICK TRIP TO IKEA','RETURN: NEVER','CHEERFUL|AISLE 9|AISLE 9|LOST DAD|MEATBALLS|42 CANDLES'],
+['??:??','PHONE CHARGER','WHO HAS IT','MISSING|DENIED|DENIED|BLAMED CAT|YOU HAD IT'],
+['15:00','FLAT PACK WARDROBE','NO MANUAL','CONFIDENT|3 LEFT OVER|LEANING|IS ART NOW'],
+['17:00','BOARD GAME, FRIENDLY','BANKER: DAD','FRIENDLY|TENSE|AUDITED|LAWYERS|TABLE FLIP'],
+['2019','THE GOOD SCISSORS','LAST SEEN 2019','MISSING|SIGHTING|FALSE HOPE|MISSING'],
+['18:00','WHAT IS FOR DINNER','ASKED 4 TIMES','FOOD|FOOD|STILL FOOD|ASK AGAIN|TOAST'],
+['LATER','GOING TO BED EARLY','VIA NETFLIX','ON TIME|1 EPISODE|1 MORE|IT IS 2 AM'],
+['NOW','HE WHO SMELT IT','ROW 2','DENIED|DENIED|EVACUATING|IT WAS DAD'],
+['16:00','LEFTOVER TURKEY','DAY 2 OF 9','SANDWICH|CURRY|SOUP|CURRY II|PLEASE NO','xmas'],
+['JAN 1','DIET','VIA CHEESE','DELAYED|HAD TRIFLE|DELAYED|REBOOKED|FEBRUARY','xmas'],
+['20:30','LAST ROAST POTATO','CONTESTED','AVAILABLE|FORKS OUT|GONE|DAD?','xmas']];
+const REMARK=[[/pickle/i,['NOT TENNIS','STRETCH!','KNEES?','DINK DINK']],[/football| v /i,['BRING COAT','REF: BLIND','SHOUT LESS','ORANGES?']],[/theatre|miserables|tickets/i,['NO SINGING','PHONES OFF','LOO FIRST']],[/dinner|lunch|reservation/i,['LOOSE BELT','DAD PAYS?','SHARE CHIPS']]],
+ GO=['PASSPORT?','CHARGER?','DAD READY','LOO FIRST','SIT ON BAG'],ANY=['ACT NORMAL','WEAR SHOES','BE NICE','LOOK KEEN'];
+const TANNOY=['This is a final call for anyone still looking for their shoes. They are where you left them.','Would the owner of the wet towel on the bed please report to the bedroom. You know who you are.','The next cup of tea will depart when somebody else makes it.','We apologise for the delay to dinner. This is due to a chef on the line.','Unattended snacks will be removed, and eaten.','Passengers are reminded that the dishwasher does not open by itself.','Dad would like to announce that he is not lost. He is taking the scenic route.','Will the last person to use the toilet roll please report to the toilet. Urgently.','For security reasons, {cat} is watching you. For other reasons, {cat} is also judging you.','Please stand clear of the fridge doors. You have looked. Nothing has changed.','The five minute job has now been running for three hours. Rescue teams are standing by.','This is a platform alteration. The good biscuits have been moved, and we will not say where.','If you see something suspicious in the back of the fridge, do not open it. Tell an adult.','We are sorry to announce that the 21 degree thermostat has been cancelled. Please put on a jumper.','Boarding is now open for bed. Boarding will remain open, and ignored, for two hours.'];
+const INCIDENTS=[['ALL SERVICES DELAYED: WRONG KIND OF GRAVY','DELAYED'],['WHO WANTS A CUP OF TEA?','ME'],['{CAT} IS WALKING ON THE CONTROLS','MEOW',1],['DAD FOUND THE REMOTE. ALL CHANNELS SUSPENDED','GOLF'],['SOMEBODY HAS OPENED THE GOOD CHOCOLATES','RUN'],['UNEXPECTED VISITORS. EVERYBODY HIDE','NOT HOME']];
+
+/* ---------- composing ---------- */
+let real=[],pack={},beat=0,text='WELCOME TO DOMESTIC DEPARTURES. EXPECT DELAYS.',hold=0,inc=null;
+const catFill=s=>s.replace(/\{cat\}/g,pack.cat||'the cat').replace(/\{CAT\}/g,(pack.cat||'the cat').toUpperCase());
+const md=ymd(Date.now()).slice(5),shows=SHOW.filter(a=>!a[4]||md>='12-25'||md<='01-02').map(a=>({v:Math.random(),t:a[0],what:a[1],where:a[2].replace('DAY 2','DAY '+(md>='12-25'?+md.slice(3)-24:7+ +md.slice(3))),s:a[3].split('|')})).sort((a,b)=>a.v-b.v);
+let slots=[],nextShow=0;const newSlot=()=>({a:shows[nextShow++%shows.length],i:0,stay:0});
+function pages(t,n){const o=[];let l='';for(const w of t.split(' ')){if(l&&(l+' '+w).length>n){o.push(l);l=w}else l=l?l+' '+w:w}o.push(l);return o}
+function status(e,now){const g=dayGap(e.s,now),m=Math.ceil((e.s-now)/6e4);
+  if(e.s<=now)return e.all?['TODAY','g']:[e.kind=='travel'?'EN ROUTE':'NOW ON','g'];
+  if(!e.all&&m<=90)return['IN '+m+' MIN','g'];return g<1?['TODAY','y']:g==1?['TOMORROW','y']:['IN '+g+' DAYS','w']}
+function remark(e,i){const s=e.what+' '+e.where,r=e.kind=='travel'?GO:(REMARK.find(x=>x[0].test(s))||[0,ANY])[1];return r[(i+(beat>>2))%r.length]}
+function compose(){if(!L.rows)return;const now=Date.now(),R=L.rows,live=real.filter(e=>e.n>now),nJ=live.length?Math.max(2,R-live.length,Math.round(R*.35)):R,list=[];
+  while(slots.length<nJ)slots.push(newSlot());let r=0,j=0;const step=R/nJ;
+  for(let i=0;i<R;i++){if(j<nJ&&i>=Math.floor(j*step+step*.6)||r>=live.length||r>=R-nJ)list.push(slots[j++]||null);else list.push(live[r++])}
+  let prev='';
+  L.fields.forEach((f,i)=>{const e=list[i],P=(k,t,c)=>f[k]&&put(f[k],t,c,i);if(!e){for(const k in f)P(k,'');return}
+    let day,time,what,where,st;
+    if(e.a){day='';time=e.a.t;what=e.a.what;where=e.a.where;const s=e.a.s[Math.min(e.i,e.a.s.length-1)];st=[s,e.i==e.a.s.length-1?'g':'w']}
+    else{const k=ymd(e.s);day=k==prev&&L.mode!='phone'?'':fmt(e.s,{weekday:'short'}).toUpperCase().slice(0,3);prev=k;time=e.all?'':hm(e.s);what=clean(e.what);where=clean(e.where);st=(beat+i)%4==3?[remark(e,i),'g']:status(e,now)}
+    if(inc){st=[inc[1],'y'];if(inc[2])what=Array.from({length:f.what[2]},()=>'JKL;;,,PPPP  GGG'[Math.random()*16|0]).join('')}
+    const w=pages(what,f.what[2]);P('day',day);P('time',time,'y');P('what',w[beat%w.length]);if(f.where){const q=pages(where,f.where[2]);P('where',q[beat%q.length])}P('status',st[0],st[1])});
+  const n=L.msg[0][2],p=pages(clean(text),n),k=L.msg.length,at=(beat%Math.ceil(p.length/k))*k;
+  L.msg.forEach((m,i)=>{const s=p[at+i]||'';put(m,' '.repeat(Math.max(0,(n-s.length)>>1))+s,inc?'g':'y',R+i)});
+  cv.setAttribute('aria-label','Departures board. '+text)}
+let deck=[];const draw1=()=>{if(!deck.length)deck=TANNOY.map((t,i)=>i).sort(()=>Math.random()-.5);return catFill(TANNOY[deck.pop()])};
+let voice=null;const pick=()=>{const v=window.speechSynthesis?speechSynthesis.getVoices():[];voice=v.find(x=>/en.GB/i.test(x.lang)&&/female|kate|serena|google uk/i.test(x.name))||v.find(x=>/en.GB/i.test(x.lang))||v.find(x=>/^en/i.test(x.lang))};
+if(window.speechSynthesis){pick();speechSynthesis.onvoiceschanged=pick}
+function bong(){if(!sound||!ac)return;[659,523,392].forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.42;o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.28,t+.015);g.gain.exponentialRampToValueAtTime(.001,t+1.3);o.connect(g).connect(bus);o.start(t);o.stop(t+1.4)})}
+function announce(t){text=t;hold=beat+3;beat+=beat%2;compose();bong();if(sound&&window.speechSynthesis)setTimeout(()=>{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);if(voice)u.voice=voice;u.lang='en-GB';u.rate=.88;u.pitch=.95;speechSynthesis.speak(u)},1700)}
+function incident(k){inc=INCIDENTS[k===undefined?Math.random()*INCIDENTS.length|0:k].slice();inc[0]=catFill(inc[0]);text=inc[0];compose();bong();setTimeout(()=>{inc=null;text='NORMAL SERVICE HAS RESUMED. SORRY ABOUT THAT.';hold=beat+2;compose()},15000)}
+setInterval(()=>{beat++;slots.forEach((s,i)=>{if((beat+i)%2)return;if(s.i<s.a.s.length-1)s.i++;else if(++s.stay>1)slots[i]=newSlot()});
+  if(!inc){if(beat%53==0)incident();else if(beat%16==0)announce(draw1());else if(beat>hold&&beat%6==0)text=draw1()}compose()},8000);
+const tick=()=>{const n=Date.now();$('ln').textContent=hm(n);$('ny').textContent=hm(n,'America/New_York')};tick();setInterval(tick,1000);
+
+/* ---------- real calendars: data.json is encrypted, the family code opens it ---------- */
+const mem={get(){try{return localStorage.familyCode||''}catch(_){return''}},set(v){try{localStorage.familyCode=v}catch(_){}}};
+const un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),say=t=>$('state').textContent=t;
+async function load(code,typed){if(!code)return;let d;try{const r=await fetch('data.json?'+Date.now());if(!r.ok)throw 0;d=await r.json()}catch(_){if(typed)say('No calendars have been connected yet.');return}
+  try{const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(code),'PBKDF2',false,['deriveKey']),key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:un(d.salt),iterations:d.it},k,{name:'AES-GCM',length:256},false,['decrypt']);
+    const p=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un(d.iv)},key,un(d.ct))));
+    pack=p;real=p.events;if(p.title){$('title').textContent=p.title}mem.set(code);$('code').className='';say('Calendars updated '+fmt(p.at,{weekday:'short',hour:'2-digit',minute:'2-digit'}));compose()}
+  catch(_){say(typed?'That code didn’t work. Check it and try again.':'The saved family code no longer works. Enter the new one.')}}
+$('lock').onclick=()=>{$('code').className='on';$('pw').focus()};$('code').onsubmit=e=>{e.preventDefault();load($('pw').value.trim(),1);$('pw').value=''};
+load(mem.get());setInterval(()=>load(mem.get()),6e5);
+
+let pk;const poke=()=>{$('main').classList.add('poke');clearTimeout(pk);pk=setTimeout(()=>{if(document.activeElement!=$('pw'))$('main').classList.remove('poke')},6000)};
+for(const x of['mousemove','keydown','touchstart'])addEventListener(x,poke);
+$('go').onclick=()=>{if(!sound)toggleSound();$('main').classList.add('show');poke();const f=document.documentElement;try{const p=f.requestFullscreen&&f.requestFullscreen();if(p)p.catch(()=>{})}catch(_){}
+  try{if(navigator.wakeLock)navigator.wakeLock.request('screen').catch(()=>{})}catch(_){}setTimeout(()=>announce(catFill('Welcome aboard. The time is '+hm(Date.now())+', and somebody is already late.')),2500)};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sound&&navigator.wakeLock)navigator.wakeLock.request('screen').catch(()=>{})});
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)$('main').classList.remove('show')});
+$('snd').onclick=toggleSound;$('ann').onclick=()=>announce(draw1());$('case').onclick=clatter;
+let to;addEventListener('resize',()=>{clearTimeout(to);to=setTimeout(layout,150)});layout();if(document.fonts)document.fonts.ready.then(()=>{tiles={};chrome()});
+if(window.__t)Object.assign(window.__t,{incident,announce,load,rows:()=>L.rows});
+$('go').focus();
+}
+</script></body></html>
