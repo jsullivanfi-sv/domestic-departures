@@ -6,7 +6,7 @@ Jokes live near the middle of `index.html`, under "the comedy: edit freely".
 
 ## Post from a phone
 
-Open the site on the phone and on the TV, choose **Family code** on each and enter the same four or five random words. Messages are encrypted with that code and passed along by ntfy.sh, which sees only scrambled text. Anyone with the code can read and post.
+Open the site on the phone and on the TV, choose **Family code** on each and enter the same four or five random words. Messages are encrypted with that code and passed along by free public MQTT brokers (HiveMQ, EMQX and Mosquitto), which see only scrambled text. Anyone with the code can read and post.
 
 ## Unlock the TV without typing
 

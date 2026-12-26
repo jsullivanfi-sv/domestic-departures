@@ -27,7 +27,7 @@ input{background:#fff6d6;color:#15130c;width:230px}:focus-visible{outline:4px so
 #pair{position:fixed;inset:0;background:rgba(21,19,12,.72);z-index:5;display:flex;align-items:center;justify-content:center;padding:16px}#pair[hidden]{display:none}
 .card{background:#fff6d6;border-radius:12px;padding:clamp(20px,3vw,44px);display:flex;align-items:center;max-width:1000px}.card h2{font-size:clamp(26px,3vw,46px);line-height:1.08;margin:0 0 12px}.card p{font-size:clamp(17px,1.5vw,24px);margin:0 0 18px}
 #qr{flex:none;margin-right:clamp(18px,3vw,44px);background:#fff;padding:14px;border-radius:8px}#qr canvas{width:min(34vw,46vh);height:min(34vw,46vh);image-rendering:pixelated}#qr[hidden]{display:none}
-#pform{display:flex;flex-wrap:wrap}#pform[hidden]{display:none}#pform input{background:#fff;flex:1 1 220px;margin:0 10px 10px 0}
+#pform{display:flex;flex-wrap:wrap}#pform[hidden]{display:none}#pform button{margin-bottom:12px}#pform input{background:#fff;flex:1 1 220px;margin:0 10px 10px 0}
 </style><div class="card"><div id="qr" hidden><canvas id="qc"></canvas></div><div><h2 id="ph"></h2><p id="pp" role="status"></p>
 <form id="pform" hidden><input id="pc" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" aria-label="Family code" placeholder="Family code"><button id="pgo">Connect the TV</button></form>
 <button class="alt" id="pno">Not now</button> <button class="alt" id="ptype" hidden>Type it instead</button></div></div></div>
@@ -40,7 +40,7 @@ main{display:flex;flex-direction:column}.show #portal{display:none}
 <form id="f"><input id="from" maxlength="20" autocomplete="off" aria-label="Your name" placeholder="Your name"><input id="msg" maxlength="140" autocomplete="off" aria-label="Message" placeholder="Dinner in 10. Shoes off."><button>Post it</button></form>
 <div class="chips" id="quick"></div><p id="sent" role="status">Messages show for three hours. The TV reads them aloud.</p>
 <h2>Take over the TV</h2><div class="chips" id="cues"></div><button class="alt" id="clear">Clear the message</button></section>
-</main><script src="qr.js"></script><script>
+</main><script src="qr.js"></script><script src="mqtt.js"></script><script>
 {
 const $=i=>document.getElementById(i),TZ='Europe/London',DAY=864e5;
 if(new URLSearchParams(location.search).has('test'))window.__t={};
@@ -179,8 +179,15 @@ setInterval(()=>{beat++;slots.forEach((s,i)=>{if((beat+i)%2)return;if(s.i<s.a.s.
   if(!inc){if(beat%53==0)incident();else if(beat%16==0)announce(draw1());else if(beat>hold&&beat%6==0)text=fresh()&&beat%12==0?msgText():draw1()}compose()},8000);
 const tick=()=>{const n=Date.now();$('ln').textContent=hm(n);$('ny').textContent=hm(n,'America/New_York')};tick();setInterval(tick,1000);
 
-/* ---------- messages: encrypted with the family code, relayed by ntfy.sh ---------- */
-let message=null,topic='',mkey=null,src=null,lastAt=0;const seen=new Set(),me=Math.random().toString(36).slice(2),RELAY='https://ntfy.sh/';
+/* ---------- messages: encrypted with the family code, relayed by public MQTT brokers, whichever answer ---------- */
+let message=null,topic='',mkey=null,lastAt=0;const seen=new Set(),me=Math.random().toString(36).slice(2);
+const BROKERS=/^(localhost|127\.)/.test(location.hostname)?['ws://localhost:9001','ws://localhost:9009']:['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt','wss://test.mosquitto.org:8081'];
+let conns=[];const subs=new Map(),online=()=>conns.some(c=>c.connected);
+function dial(){if(conns.length||!window.mqtt)return;conns=BROKERS.map(u=>{const c=mqtt.connect(u,{clientId:'dd'+me+Math.random().toString(36).slice(2,8),clean:true,keepalive:45,connectTimeout:12000,reconnectPeriod:8000});
+  c.on('connect',()=>subs.forEach((f,t)=>c.subscribe(t,{qos:1})));c.on('message',(t,b,p)=>{const f=subs.get(t);if(f)f(b.toString(),p.retain)});c.on('error',()=>{});return c})}
+function listen(t,f){dial();subs.set(t,f);conns.forEach(c=>{if(c.connected)c.subscribe(t,{qos:1})})}
+const unlisten=t=>{subs.delete(t);conns.forEach(c=>{if(c.connected)c.unsubscribe(t)})};
+function publish(t,body,retain){dial();return new Promise((ok,no)=>{const late=setTimeout(()=>no('timeout'),14000);conns.forEach(c=>{const go=()=>c.publish(t,body,{qos:1,retain:!!retain},e=>{if(!e){clearTimeout(late);ok()}});if(c.connected)go();else c.once('connect',go)})})}
 const fresh=()=>message&&Date.now()-message.at<3*36e5,msgText=()=>(message.from?message.from+': ':'')+message.text;
 function gotMessage(v,loud){message=v.text?v:null;if(!fresh()){message=null;if(loud)text=draw1();compose();return}if(loud)announce((v.from?'A message from '+v.from+'. ':'')+v.text);text=msgText();hold=beat+6;compose()}
 const play=k=>k<0?announce(draw1()):incident(k%INCIDENTS.length);
@@ -188,14 +195,11 @@ const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u))),un64=s=>Uint8Array.
 async function link(code){try{
   const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(code),'PBKDF2',false,['deriveBits']),bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode('domestic-departures:messages:v1'),iterations:6e5},k,512));
   topic='dd'+[...bits.slice(0,16)].map(x=>x.toString(16).padStart(2,'0')).join('');mkey=await crypto.subtle.importKey('raw',bits.slice(32),'AES-GCM',false,['encrypt','decrypt']);
-  $('portal').hidden=false;$('main').classList.add('unlocked');if(src)src.close();let settled=0;
-  src=new EventSource(RELAY+topic+'/sse?since=3h');src.onopen=()=>{if(!settled)settled=Date.now()+4000};
-  src.onmessage=async e=>{try{const m=JSON.parse(e.data);if(m.event!='message'||seen.has(m.id))return;seen.add(m.id);const loud=settled&&Date.now()>settled,p=un64(m.message);
-    const v=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:p.slice(0,12)},mkey,p.slice(12))));if(v.me==me)return;const at=m.time*1000;
-    if('k'in v){if(loud)play(+v.k)}else if(at>=lastAt){lastAt=at;gotMessage({text:String(v.text||''),from:String(v.from||''),at:Math.min(at,Date.now())},loud)}}catch(_){}}
+  $('portal').hidden=false;$('main').classList.add('unlocked');listen(topic,async(raw,old)=>{try{const p=un64(raw),v=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:p.slice(0,12)},mkey,p.slice(12))));
+    if(v.me==me||seen.has(v.id))return;seen.add(v.id);const at=Math.min(+v.t||0,Date.now());if('k'in v){if(!old&&Date.now()-at<12e4)play(+v.k)}else if(at>=lastAt){lastAt=at;gotMessage({text:String(v.text||''),from:String(v.from||''),at},!old)}}catch(_){}})
  }catch(_){say('This browser can’t open family messages.')}}
-async function send(v){$('sent').textContent='Sending';try{const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},mkey,new TextEncoder().encode(JSON.stringify({...v,me})))),all=new Uint8Array(12+ct.length);all.set(iv);all.set(ct,12);
-  const r=await fetch(RELAY+topic,{method:'POST',body:b64(all)});if(!r.ok)throw r.status;$('sent').textContent='Sent to every open board that has the family code.'}catch(x){$('sent').textContent=x==429?'Too many messages for now. Try again in a few minutes.':'That didn’t send. Check your connection and try again.'}}
+async function send(v){$('sent').textContent='Sending';try{const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},mkey,new TextEncoder().encode(JSON.stringify({...v,me,t:Date.now(),id:me+Math.random().toString(36).slice(2)})))),all=new Uint8Array(12+ct.length);all.set(iv);all.set(ct,12);
+  await publish(topic,b64(all),!('k'in v));$('sent').textContent='Sent. It shows on every open board with the family code.'}catch(x){$('sent').textContent='That didn’t send. This network may be blocking it. Try again, or switch between Wi-Fi and mobile data.'}}
 const post=t=>{const v={text:t.slice(0,140),from:$('from').value.trim().slice(0,20)};try{localStorage.from=v.from}catch(_){}lastAt=Date.now();gotMessage({...v,at:Date.now()},1);send(v)};
 try{$('from').value=localStorage.from||''}catch(_){}
 const chip=(box,t,c,f)=>{const b=document.createElement('button');b.type='button';b.className=c;b.textContent=t;b.onclick=f;$(box).append(b)};
@@ -216,13 +220,14 @@ $('lock').onclick=()=>innerWidth>=900?showPair():typeCode();$('code').onsubmit=e
 /* ---------- pairing: the TV shows a QR code holding its public key; the phone seals the family code to it ---------- */
 const P256={name:'ECDH',namedCurve:'P-256'},norm=c=>c.trim().toLowerCase().replace(/\s+/g,' '),url64=u=>b64(u).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,''),ptopic=async pub=>'dp'+[...new Uint8Array(await crypto.subtle.digest('SHA-256',pub))].slice(0,16).map(x=>x.toString(16).padStart(2,'0')).join('');
 const seal=async(priv,pub,use)=>crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',await crypto.subtle.deriveBits({name:'ECDH',public:await crypto.subtle.importKey('raw',pub,P256,false,[])},priv,256)),'AES-GCM',false,[use]);
-let psrc=null;const closePair=()=>{$('pair').hidden=true;if(psrc){psrc.close();psrc=null}$('go').focus()};
+let psrc=null,pwait=0;const closePair=()=>{$('pair').hidden=true;clearInterval(pwait);if(psrc){unlisten(psrc);psrc=null}$('go').focus()};
 async function showPair(){try{const kp=await crypto.subtle.generateKey(P256,false,['deriveBits']),pub=new Uint8Array(await crypto.subtle.exportKey('raw',kp.publicKey)),q=qrcode(0,'M');q.addData(location.origin+location.pathname+'#pair='+url64(pub));q.make();
   const n=q.getModuleCount(),z=8,m=2,c=$('qc'),g=c.getContext('2d');c.width=c.height=(n+2*m)*z;g.fillStyle='#fff';g.fillRect(0,0,c.width,c.width);g.fillStyle='#000';for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))g.fillRect((x+m)*z,(y+m)*z,z,z);
-  $('ph').textContent='Scan to show the family plans';$('pp').textContent='Point your phone’s camera here. No typing on the remote.';$('qr').hidden=false;$('ptype').hidden=false;$('pform').hidden=true;$('pair').hidden=false;$('pno').focus();
-  if(psrc)psrc.close();psrc=new EventSource(RELAY+await ptopic(pub)+'/sse?since=10m');
-  psrc.onmessage=async e=>{try{const m=JSON.parse(e.data);if(m.event!='message')return;const p=un64(m.message),k=await seal(kp.privateKey,p.slice(0,65),'decrypt'),c=norm(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:p.slice(65,77)},k,p.slice(77))));
-    if(c.length<16)return;mem.set(c);closePair();link(c);load(c,1);clatter()}catch(_){}}
+  $('ph').textContent='Scan to show the family plans';$('pp').textContent='Getting ready';$('qr').hidden=false;$('ptype').hidden=false;$('pform').hidden=true;$('pair').hidden=false;$('pno').focus();
+  if(psrc)unlisten(psrc);const pt=psrc=await ptopic(pub),t0=Date.now();clearInterval(pwait);
+  pwait=setInterval(()=>{$('pp').textContent=online()?'Ready. Point your phone’s camera here. No typing on the remote.':Date.now()-t0<14000?'Getting ready':'This TV can’t reach the connection service. Choose “Type it instead”.'},700);
+  listen(pt,async raw=>{try{const p=un64(raw),k=await seal(kp.privateKey,p.slice(0,65),'decrypt'),c=norm(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:p.slice(65,77)},k,p.slice(77))));
+    if(c.length<16||psrc!=pt)return;mem.set(c);publish(pt+'/ok','ok').catch(()=>{});closePair();link(c);load(c,1);clatter()}catch(_){}})
  }catch(_){$('lock').onclick=typeCode;typeCode()}}
 const typeCode=()=>{$('code').className='on';$('pw').focus()};
 const pm=location.hash.match(/^#pair=([\w-]{80,100})$/);
@@ -231,8 +236,9 @@ if(pm){try{history.replaceState(null,'',location.pathname)}catch(_){}
   $('pform').onsubmit=async e=>{e.preventDefault();const c=mem.get()||norm($('pc').value);if(c.length<16){$('pp').textContent='That code is too short. Check it and try again.';return}$('pp').textContent='Connecting';
     if(!await load(c,1)){$('pp').textContent='That code didn’t open the plans. Check it and try again.';$('pc').hidden=false;try{localStorage.removeItem('familyCode')}catch(_){}return}
     link(c);try{const pub=un64(pm[1].replace(/-/g,'+').replace(/_/g,'/')),kp=await crypto.subtle.generateKey(P256,false,['deriveBits']),mine=new Uint8Array(await crypto.subtle.exportKey('raw',kp.publicKey)),iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await seal(kp.privateKey,pub,'encrypt'),new TextEncoder().encode(c))),all=new Uint8Array(77+ct.length);all.set(mine);all.set(iv,65);all.set(ct,77);
-      const r=await fetch(RELAY+await ptopic(pub),{method:'POST',body:b64(all)});if(!r.ok)throw r.status;$('ph').textContent='Sent to the TV';$('pp').textContent='The plans should appear there in a few seconds. You can post messages from this phone now.';$('pform').hidden=true;$('pno').textContent='Done'}
-    catch(x){$('pp').textContent='The message relay refused this phone'+(typeof x=='number'?' (error '+x+')':'')+'. The TV is not connected.'}}}
+      const pt=await ptopic(pub);let got=0;listen(pt+'/ok',()=>{got=1;$('ph').textContent='The TV is connected';$('pp').textContent='The plans are on screen. You can post messages from this phone now.';$('pform').hidden=true;$('pno').textContent='Done'});
+      await publish(pt,b64(all));setTimeout(()=>{if(!got)$('pp').textContent='Sent, but the TV hasn’t answered. Reload the page on the TV and scan the new code.'},9000)}
+    catch(x){$('pp').textContent='This phone couldn’t reach the connection service. Switch between Wi-Fi and mobile data, then try again.'}}}
 else if(!mem.get()&&innerWidth>=900)showPair();
 $('pno').onclick=closePair;$('ptype').onclick=()=>{closePair();typeCode()};
 if(mem.get())link(mem.get());load(mem.get());setInterval(()=>load(mem.get()),6e5);

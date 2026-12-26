@@ -21,7 +21,7 @@ jobs:
           NAMES: ${{ secrets.NAMES }}
           TITLE: ${{ secrets.TITLE }}
           CAT: ${{ secrets.CAT }}
-      - run: mkdir site && cp index.html qr.js site/ && if [ -f data.json ]; then cp data.json site/; fi
+      - run: mkdir site && cp index.html qr.js mqtt.js site/ && if [ -f data.json ]; then cp data.json site/; fi
       - uses: actions/upload-pages-artifact@v3
         with: {path: site}
       - id: d
