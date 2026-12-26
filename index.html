@@ -23,6 +23,14 @@ input{background:#fff6d6;color:#15130c;width:230px}:focus-visible{outline:4px so
 <div class="case" id="case"><canvas id="cv" role="img" aria-label="Departures board"></canvas></div>
 <div id="bar"><button id="go">Start the show</button><button class="alt" id="ann">Announcement</button><button class="alt" id="snd">Sound on</button><button class="alt" id="lock">Family code</button><button class="alt" id="hop">Post a message</button>
 <form id="code"><input id="pw" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" aria-label="Family code" placeholder="Family code"><button>Unlock</button></form><span id="state" role="status"></span></div>
+<div id="pair" hidden><style>
+#pair{position:fixed;inset:0;background:rgba(21,19,12,.72);z-index:5;display:flex;align-items:center;justify-content:center;padding:16px}#pair[hidden]{display:none}
+.card{background:#fff6d6;border-radius:12px;padding:clamp(20px,3vw,44px);display:flex;align-items:center;max-width:1000px}.card h2{font-size:clamp(26px,3vw,46px);line-height:1.08;margin:0 0 12px}.card p{font-size:clamp(17px,1.5vw,24px);margin:0 0 18px}
+#qr{flex:none;margin-right:clamp(18px,3vw,44px);background:#fff;padding:14px;border-radius:8px}#qr canvas{width:min(34vw,46vh);height:min(34vw,46vh);image-rendering:pixelated}#qr[hidden]{display:none}
+#pform{display:flex;flex-wrap:wrap}#pform[hidden]{display:none}#pform input{background:#fff;flex:1 1 220px;margin:0 10px 10px 0}
+</style><div class="card"><div id="qr" hidden><canvas id="qc"></canvas></div><div><h2 id="ph"></h2><p id="pp" role="status"></p>
+<form id="pform" hidden><input id="pc" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" aria-label="Family code" placeholder="Family code"><button id="pgo">Connect the TV</button></form>
+<button class="alt" id="pno">Not now</button> <button class="alt" id="ptype" hidden>Type it instead</button></div></div></div>
 <section id="portal" hidden><style>
 #portal{padding:26px 0 50px;max-width:900px}#portal h2{font-size:28px;line-height:1.1;margin:0 0 12px}#f{display:flex;flex-wrap:wrap}#f>*{margin:0 10px 10px 0}#from{flex:0 1 170px}#msg{flex:1 1 240px}
 .chips{display:flex;flex-wrap:wrap}.chips button{margin:0 8px 8px 0;padding:0 14px}#sent{margin:4px 0 24px;font-size:15px;min-height:1.5em}
@@ -32,7 +40,7 @@ main{display:flex;flex-direction:column}.show #portal{display:none}
 <form id="f"><input id="from" maxlength="20" autocomplete="off" aria-label="Your name" placeholder="Your name"><input id="msg" maxlength="140" autocomplete="off" aria-label="Message" placeholder="Dinner in 10. Shoes off."><button>Post it</button></form>
 <div class="chips" id="quick"></div><p id="sent" role="status">Messages show for three hours. The TV reads them aloud.</p>
 <h2>Take over the TV</h2><div class="chips" id="cues"></div><button class="alt" id="clear">Clear the message</button></section>
-</main><script>
+</main><script src="qr.js"></script><script>
 {
 const $=i=>document.getElementById(i),TZ='Europe/London',DAY=864e5;
 if(new URLSearchParams(location.search).has('test'))window.__t={};
@@ -199,12 +207,34 @@ $('hop').onclick=()=>{if(!mkey){$('lock').click();say('Enter the family code to 
 /* ---------- real calendars: data.json is encrypted, the family code opens it ---------- */
 const mem={get(){try{return localStorage.familyCode||''}catch(_){return''}},set(v){try{localStorage.familyCode=v}catch(_){}}};
 const un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),say=t=>$('state').textContent=t;
-async function load(code,typed){if(!code)return;let d;try{const r=await fetch('data.json?'+Date.now());if(!r.ok)throw 0;d=await r.json()}catch(_){if(typed)say('Messages are on. No calendars connected yet.');return}
+async function load(code,typed){if(!code)return;if(!crypto.subtle)return;let d;try{const r=await fetch('data.json?'+Date.now());if(!r.ok)throw 0;d=await r.json()}catch(_){if(typed)say('Messages are on. No calendars connected yet.');return}
   try{const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(code),'PBKDF2',false,['deriveKey']),key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:un(d.salt),iterations:d.it},k,{name:'AES-GCM',length:256},false,['decrypt']);
     const p=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un(d.iv)},key,un(d.ct))));
-    pack=p;real=p.events;if(p.title){$('title').textContent=p.title}mem.set(code);$('code').className='';say('Calendars updated '+fmt(p.at,{weekday:'short',hour:'2-digit',minute:'2-digit'}));compose()}
+    pack=p;real=p.events;if(p.title){$('title').textContent=p.title}mem.set(code);$('code').className='';say('Plans updated '+fmt(p.at,{weekday:'short',hour:'2-digit',minute:'2-digit'}));compose();return true}
   catch(_){say(typed?'That code didn’t work. Check it and try again.':'The saved family code no longer works. Enter the new one.')}}
-$('lock').onclick=()=>{$('code').className='on';$('pw').focus()};$('code').onsubmit=e=>{e.preventDefault();const c=$('pw').value.trim().toLowerCase().replace(/\s+/g,' ');if(c.length<16){say('Use at least 16 characters: four or five random words.');return}mem.set(c);$('code').className='';$('pw').value='';link(c);load(c,1)};
+$('lock').onclick=()=>innerWidth>=900?showPair():typeCode();$('code').onsubmit=e=>{e.preventDefault();const c=$('pw').value.trim().toLowerCase().replace(/\s+/g,' ');if(c.length<16){say('Use at least 16 characters: four or five random words.');return}mem.set(c);$('code').className='';$('pw').value='';link(c);load(c,1)};
+/* ---------- pairing: the TV shows a QR code holding its public key; the phone seals the family code to it ---------- */
+const P256={name:'ECDH',namedCurve:'P-256'},norm=c=>c.trim().toLowerCase().replace(/\s+/g,' '),url64=u=>b64(u).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,''),ptopic=async pub=>'dp'+[...new Uint8Array(await crypto.subtle.digest('SHA-256',pub))].slice(0,16).map(x=>x.toString(16).padStart(2,'0')).join('');
+const seal=async(priv,pub,use)=>crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',await crypto.subtle.deriveBits({name:'ECDH',public:await crypto.subtle.importKey('raw',pub,P256,false,[])},priv,256)),'AES-GCM',false,[use]);
+let psrc=null;const closePair=()=>{$('pair').hidden=true;if(psrc){psrc.close();psrc=null}$('go').focus()};
+async function showPair(){try{const kp=await crypto.subtle.generateKey(P256,false,['deriveBits']),pub=new Uint8Array(await crypto.subtle.exportKey('raw',kp.publicKey)),q=qrcode(0,'M');q.addData(location.origin+location.pathname+'#pair='+url64(pub));q.make();
+  const n=q.getModuleCount(),z=8,m=2,c=$('qc'),g=c.getContext('2d');c.width=c.height=(n+2*m)*z;g.fillStyle='#fff';g.fillRect(0,0,c.width,c.width);g.fillStyle='#000';for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))g.fillRect((x+m)*z,(y+m)*z,z,z);
+  $('ph').textContent='Scan to show the family plans';$('pp').textContent='Point your phone’s camera here. No typing on the remote.';$('qr').hidden=false;$('ptype').hidden=false;$('pform').hidden=true;$('pair').hidden=false;$('pno').focus();
+  if(psrc)psrc.close();psrc=new EventSource(RELAY+await ptopic(pub)+'/sse?since=10m');
+  psrc.onmessage=async e=>{try{const m=JSON.parse(e.data);if(m.event!='message')return;const p=un64(m.message),k=await seal(kp.privateKey,p.slice(0,65),'decrypt'),c=norm(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:p.slice(65,77)},k,p.slice(77))));
+    if(c.length<16)return;mem.set(c);closePair();link(c);load(c,1);clatter()}catch(_){}}
+ }catch(_){$('lock').onclick=typeCode;typeCode()}}
+const typeCode=()=>{$('code').className='on';$('pw').focus()};
+const pm=location.hash.match(/^#pair=([\w-]{80,100})$/);
+if(pm){try{history.replaceState(null,'',location.pathname)}catch(_){}
+  const have=mem.get();$('ph').textContent='Connect the TV';$('pp').textContent=have?'This sends the family code to the TV you just scanned.':'Enter the family code once on this phone. It unlocks the TV too.';$('pform').hidden=false;$('pc').hidden=!!have;$('pair').hidden=false;
+  $('pform').onsubmit=async e=>{e.preventDefault();const c=mem.get()||norm($('pc').value);if(c.length<16){$('pp').textContent='That code is too short. Check it and try again.';return}$('pp').textContent='Connecting';
+    if(!await load(c,1)){$('pp').textContent='That code didn’t open the plans. Check it and try again.';$('pc').hidden=false;try{localStorage.removeItem('familyCode')}catch(_){}return}
+    link(c);try{const pub=un64(pm[1].replace(/-/g,'+').replace(/_/g,'/')),kp=await crypto.subtle.generateKey(P256,false,['deriveBits']),mine=new Uint8Array(await crypto.subtle.exportKey('raw',kp.publicKey)),iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await seal(kp.privateKey,pub,'encrypt'),new TextEncoder().encode(c))),all=new Uint8Array(77+ct.length);all.set(mine);all.set(iv,65);all.set(ct,77);
+      const r=await fetch(RELAY+await ptopic(pub),{method:'POST',body:b64(all)});if(!r.ok)throw r.status;$('ph').textContent='Sent to the TV';$('pp').textContent='The plans should appear there in a few seconds. You can post messages from this phone now.';$('pform').hidden=true;$('pno').textContent='Done'}
+    catch(x){$('pp').textContent='The message relay refused this phone'+(typeof x=='number'?' (error '+x+')':'')+'. The TV is not connected.'}}}
+else if(!mem.get()&&innerWidth>=900)showPair();
+$('pno').onclick=closePair;$('ptype').onclick=()=>{closePair();typeCode()};
 if(mem.get())link(mem.get());load(mem.get());setInterval(()=>load(mem.get()),6e5);
 
 let pk;const poke=()=>{$('main').classList.add('poke');clearTimeout(pk);pk=setTimeout(()=>{if(document.activeElement!=$('pw'))$('main').classList.remove('poke')},6000)};

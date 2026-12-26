@@ -8,6 +8,10 @@ Jokes live near the middle of `index.html`, under "the comedy: edit freely".
 
 Open the site on the phone and on the TV, choose **Family code** on each and enter the same four or five random words. Messages are encrypted with that code and passed along by ntfy.sh, which sees only scrambled text. Anyone with the code can read and post.
 
+## Unlock the TV without typing
+
+The TV shows a QR code. Scan it with a phone, enter the family code there, and the phone sends it to the TV, sealed so only that TV can read it.
+
 ## Connect real calendars (optional)
 
 The site is public, so calendar entries are encrypted before they are published. Add these under Settings > Secrets and variables > Actions:
