@@ -33,12 +33,13 @@ input{background:#fff6d6;color:#15130c;width:230px}:focus-visible{outline:4px so
 <button class="alt" id="pno">Not now</button> <button class="alt" id="ptype" hidden>Type it instead</button></div></div></div>
 <section id="portal" hidden><style>
 #portal{padding:26px 0 50px;max-width:900px}#portal h2{font-size:28px;line-height:1.1;margin:0 0 12px}#f{display:flex;flex-wrap:wrap}#f>*{margin:0 10px 10px 0}#from{flex:0 1 170px}#msg{flex:1 1 240px}
-.chips{display:flex;flex-wrap:wrap}.chips button{margin:0 8px 8px 0;padding:0 14px}#sent{margin:4px 0 24px;font-size:15px;min-height:1.5em}
+#extra{margin-bottom:24px}.chips{display:flex;flex-wrap:wrap}.chips button{margin:0 8px 8px 0;padding:0 14px}#sent{margin:4px 0 24px;font-size:15px;min-height:1.5em}
 main{display:flex;flex-direction:column}.show #portal{display:none}
 @media(max-width:600px){.unlocked #portal{order:-1;padding:6px 0 26px}#from{flex:1 1 100%}}
 </style><h2>Post to the TV</h2>
 <form id="f"><input id="from" maxlength="20" autocomplete="off" aria-label="Your name" placeholder="Your name"><input id="msg" maxlength="140" autocomplete="off" aria-label="Message" placeholder="Dinner in 10. Shoes off."><button>Post it</button></form>
 <div class="chips" id="quick"></div><p id="sent" role="status">Messages show for three hours. The TV reads them aloud.</p>
+<div id="extra" hidden><h2 id="eh"></h2><div class="chips" id="echips"></div></div>
 <h2>Take over the TV</h2><div class="chips" id="cues"></div><button class="alt" id="clear">Clear the message</button></section>
 </main><script src="qr.js"></script><script src="mqtt.js"></script><script>
 {
@@ -117,18 +118,17 @@ function toggleSound(){sound=!sound;if(sound&&!ac){try{ac=new AudioContext();bus
 /* ---------- the comedy: edit freely ----------
    Each service has: time, what (24 letters), where (14), then statuses (10 each) that play out in order. */
 const SHOW=[
-['SOON','DAD > SHED','JUST 5 MINUTES','BOARDING|DEPARTED|NO SIGNAL|SEND TEA|SEND CAKE|MOVED IN'],
+['SOON','DAD > ONE QUICK EMAIL','JUST 5 MINUTES','BOARDING|DEPARTED|NO SIGNAL|SEND TEA|SEND CAKE|MOVED IN'],
 ['19:00','BINS > KERB','CREW NEEDED','ON TIME|YOUR TURN|NO, YOURS|DISPUTED|RAINING|DAD DID IT'],
-['NOON?','TEENAGER > DOWNSTAIRS','VIA FRIDGE','DELAYED|5 MINUTES|5 MINUTES|GRUNTED|SEEN|WENT BACK'],
-['NOW','THE CAT > OUTSIDE','VIA THE CAT','BOARDING|OUT|IN|OUT|IN|NO REGRETS'],
+['NOON?','TEENAGER > KITCHEN','FROM BED','DELAYED|5 MINUTES|5 MINUTES|GRUNTED|SEEN|WENT BACK'],
 ['20:00','THERMOSTAT','DO NOT TOUCH','19 C|22 C|19 C|22 C|DAD KNOWS|JUMPERS ON'],
 ['NOW','FAMILY > FRONT DOOR','ALL GATES','BOARDING|FORGOT BAG|FORGOT KEY|NEEDS LOO|DELAYED|TOO LATE'],
 ['25:61','THE OTHER SOCK','VIA DRYER','IN TRANSIT|REROUTED|NO NEWS|NEW LIFE|HAPPIER'],
-['14:30','GRANDPA, RESTING EYES','SOFA 1A','NOT ASLEEP|WATCHING|SNORING|WATCHING|WHO WON?'],
+['14:30','DAD, RESTING HIS EYES','SOFA 1A','NOT ASLEEP|WATCHING|SNORING|WATCHING|WHO WON?'],
 ['NOW','WIFI > BACK BEDROOM','ONE BAR','ON ITS WAY|NEARLY|LOST|STAND HERE|HOLD STILL|GONE'],
 ['10:00','QUICK TRIP TO IKEA','RETURN: NEVER','CHEERFUL|AISLE 9|AISLE 9|LOST DAD|MEATBALLS|42 CANDLES'],
-['??:??','PHONE CHARGER','WHO HAS IT','MISSING|DENIED|DENIED|BLAMED CAT|YOU HAD IT'],
-['15:00','FLAT PACK WARDROBE','NO MANUAL','CONFIDENT|3 LEFT OVER|LEANING|IS ART NOW'],
+['??:??','PHONE CHARGER','WHO HAS IT','MISSING|DENIED|DENIED|BLAMED DAD|YOU HAD IT'],
+['15:00','FLAT PACK WARDROBE','NO MANUAL','CONFIDENT|3 SPARES|LEANING|IS ART NOW'],
 ['17:00','BOARD GAME, FRIENDLY','BANKER: DAD','FRIENDLY|TENSE|AUDITED|LAWYERS|TABLE FLIP'],
 ['2019','THE GOOD SCISSORS','LAST SEEN 2019','MISSING|SIGHTING|FALSE HOPE|MISSING'],
 ['18:00','WHAT IS FOR DINNER','ASKED 4 TIMES','FOOD|FOOD|STILL FOOD|ASK AGAIN|TOAST'],
@@ -200,7 +200,7 @@ async function link(code){try{
  }catch(_){say('This browser can’t open family messages.')}}
 async function send(v){$('sent').textContent='Sending';try{const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},mkey,new TextEncoder().encode(JSON.stringify({...v,me,t:Date.now(),id:me+Math.random().toString(36).slice(2)})))),all=new Uint8Array(12+ct.length);all.set(iv);all.set(ct,12);
   await publish(topic,b64(all),!('k'in v));$('sent').textContent='Sent. It shows on every open board with the family code.'}catch(x){$('sent').textContent='That didn’t send. This network may be blocking it. Try again, or switch between Wi-Fi and mobile data.'}}
-const post=t=>{const v={text:t.slice(0,140),from:$('from').value.trim().slice(0,20)};try{localStorage.from=v.from}catch(_){}lastAt=Date.now();gotMessage({...v,at:Date.now()},1);send(v)};
+const post=(t,who)=>{const v={text:t.slice(0,140),from:(who||$('from').value.trim()).slice(0,20)};if(!who)try{localStorage.from=v.from}catch(_){}lastAt=Date.now();gotMessage({...v,at:Date.now()},1);send(v)};
 try{$('from').value=localStorage.from||''}catch(_){}
 const chip=(box,t,c,f)=>{const b=document.createElement('button');b.type='button';b.className=c;b.textContent=t;b.onclick=f;$(box).append(b)};
 ['Dinner is ready','Leaving in 10 minutes. Shoes on.','Who has my charger?','Kettle is on','Turn it down please','I love you all, even now'].forEach(t=>chip('quick',t,'alt',()=>post(t)));
@@ -217,8 +217,12 @@ async function load(code,typed){if(!code)return;if(!crypto.subtle)return;let d;t
   try{const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(code),'PBKDF2',false,['deriveKey']),key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:un(d.salt),iterations:d.it},k,{name:'AES-GCM',length:256},false,['decrypt']);
     const p=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un(d.iv)},key,un(d.ct))));
     pack=p;real=p.events;if(p.title){$('title').textContent=p.title}mem.set(code);$('code').className='';say('Plans updated '+fmt(p.at,{weekday:'short',hour:'2-digit',minute:'2-digit'}));lastIv=d.iv;lastCode=code;
-    for(const a of p.shows||[])if(!shows.some(x=>x.what==a[1])){const x={v:0,t:a[0],what:a[1],where:a[2],s:String(a[3]).split('|')};shows.splice(nextShow%(shows.length+1),0,x)}
+    const had=shows.length;for(const a of p.shows||[])if(!shows.some(x=>x.what==a[1])){const x={v:0,t:a[0],what:a[1],where:a[2],s:String(a[3]).split('|')};shows.splice(nextShow%(shows.length+1),0,x)}
+    if(shows.length>had){shows.forEach(x=>x.v=Math.random());shows.sort((a,b)=>a.v-b.v);nextShow=0;slots=[]}
     for(const t of p.tannoy||[])if(!TANNOY.includes(t)){TANNOY.push(t);deck.push(TANNOY.length-1)}
+    if(p.quick){$('eh').textContent='Speak as '+p.quick.from;$('echips').replaceChildren();p.quick.lines.forEach(t=>chip('echips',t,'alt',()=>post(t,p.quick.from)));$('extra').hidden=false}
+    if(p.cat)[...$('cues').children].forEach(b=>{if(b.textContent=='Cat on the controls')b.textContent=p.cat+' on the controls'});
+    for(const w of p.hide||[]){const i=shows.findIndex(x=>x.what==w);if(i>=0)shows.splice(i,1)}
     const m=p.message;if(m&&+m.at>lastAt){lastAt=+m.at;gotMessage({text:String(m.text||''),from:String(m.from||''),at:+m.at},Date.now()-m.at<9e5)}
     compose();return true}
   catch(_){say(typed?'That code didn’t work. Check it and try again.':'The saved family code no longer works. Enter the new one.')}}
