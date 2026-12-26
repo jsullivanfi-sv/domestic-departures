@@ -44,6 +44,6 @@ for(const[i,line]of lines.entries()){
 if(bad==lines.length){console.error('No calendar could be read. Keeping the last published board.');process.exit(1)}
 const seen=new Set(),events=[...found.values()].sort((a,b)=>a.s-b.s).filter(e=>e.kind=='travel'||(!seen.has(e.what)&&seen.add(e.what))).slice(0,60),salt=c.getRandomValues(new Uint8Array(16)),iv=c.getRandomValues(new Uint8Array(12)),it=600000,b=x=>Buffer.from(x).toString('base64');
 const k=await c.subtle.importKey('raw',new TextEncoder().encode(CODEWORDS),'PBKDF2',false,['deriveKey']),key=await c.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:it},k,{name:'AES-GCM',length:256},false,['encrypt']);
-const plain=JSON.stringify({at:now,title:TITLE.trim(),cat:CAT.trim(),events});
+const plain=JSON.stringify({...JSON.parse(process.env.EXTRA||'{}'),at:now,title:TITLE.trim(),cat:CAT.trim(),events});
 const ct=await c.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(plain+' '.repeat(Math.max(0,16384-Buffer.byteLength(plain)))));
 writeFileSync('data.json',JSON.stringify({it,salt:b(salt),iv:b(iv),ct:b(ct)}));console.log('Calendars encrypted.');
