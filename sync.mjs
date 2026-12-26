@@ -4,8 +4,9 @@ import ICAL from 'ical.js';
 import {writeFileSync} from 'node:fs';
 import {webcrypto as c} from 'node:crypto';
 const {CALENDARS='',BOARD_CODE='',NAMES='',TITLE='',CAT=''}=process.env;
+const CODEWORDS=BOARD_CODE.trim().toLowerCase().replace(/\s+/g,' ');
 if(!CALENDARS.trim()||!BOARD_CODE.trim()){console.log('No calendars connected. Publishing jokes only.');process.exit(0)}
-if(BOARD_CODE.trim().length<16){console.error('BOARD_CODE must be at least 16 characters. Use four or five random words.');process.exit(1)}
+if(CODEWORDS.length<16){console.error('BOARD_CODE must be at least 16 characters. Use four or five random words.');process.exit(1)}
 const NEVER=/\b(bill|autopay|direct debit|heads-up|statement|payment|invoice|ssn|tax|password|claim forms?)\b/i;
 const HIGH=/flight|✈|🚄|train|eurostar|→|reservation|table (at|for)|theatre|tickets?|pickle|padel|tennis|golf|match|\bgame\b|concert|under \d+|grand prix|party|birthday/iu;
 const CODE=/\b(BA|AA|AF|UA|FR|U2|DL|VS|LH|KL|IB|EI|B6|LX|OS)\s?(\d{2,4})\b/;
@@ -42,7 +43,7 @@ for(const[i,line]of lines.entries()){
   }catch{console.error(`Calendar ${i+1}: could not be read`);bad++}}
 if(bad==lines.length){console.error('No calendar could be read. Keeping the last published board.');process.exit(1)}
 const seen=new Set(),events=[...found.values()].sort((a,b)=>a.s-b.s).filter(e=>e.kind=='travel'||(!seen.has(e.what)&&seen.add(e.what))).slice(0,60),salt=c.getRandomValues(new Uint8Array(16)),iv=c.getRandomValues(new Uint8Array(12)),it=600000,b=x=>Buffer.from(x).toString('base64');
-const k=await c.subtle.importKey('raw',new TextEncoder().encode(BOARD_CODE.trim()),'PBKDF2',false,['deriveKey']),key=await c.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:it},k,{name:'AES-GCM',length:256},false,['encrypt']);
+const k=await c.subtle.importKey('raw',new TextEncoder().encode(CODEWORDS),'PBKDF2',false,['deriveKey']),key=await c.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:it},k,{name:'AES-GCM',length:256},false,['encrypt']);
 const plain=JSON.stringify({at:now,title:TITLE.trim(),cat:CAT.trim(),events});
 const ct=await c.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(plain+' '.repeat(Math.max(0,16384-Buffer.byteLength(plain)))));
 writeFileSync('data.json',JSON.stringify({it,salt:b(salt),iv:b(iv),ct:b(ct)}));console.log('Calendars encrypted.');

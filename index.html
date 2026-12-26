@@ -21,8 +21,17 @@ input{background:#fff6d6;color:#15130c;width:230px}:focus-visible{outline:4px so
 </style></head><body><main id="main">
 <div class="top"><h1 id="title">Domestic Departures</h1><div class="clocks"><div><b id="ny">--:--</b><span>New York</span></div><div><b id="ln">--:--</b><span>London</span></div></div></div>
 <div class="case" id="case"><canvas id="cv" role="img" aria-label="Departures board"></canvas></div>
-<div id="bar"><button id="go">Start the show</button><button class="alt" id="ann">Announcement</button><button class="alt" id="snd">Sound on</button><button class="alt" id="lock">Family code</button>
-<form id="code"><input id="pw" type="password" autocomplete="current-password" aria-label="Family code" placeholder="Family code"><button>Unlock</button></form><span id="state" role="status"></span></div>
+<div id="bar"><button id="go">Start the show</button><button class="alt" id="ann">Announcement</button><button class="alt" id="snd">Sound on</button><button class="alt" id="lock">Family code</button><button class="alt" id="hop">Post a message</button>
+<form id="code"><input id="pw" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" aria-label="Family code" placeholder="Family code"><button>Unlock</button></form><span id="state" role="status"></span></div>
+<section id="portal" hidden><style>
+#portal{padding:26px 0 50px;max-width:900px}#portal h2{font-size:28px;line-height:1.1;margin:0 0 12px}#f{display:flex;flex-wrap:wrap}#f>*{margin:0 10px 10px 0}#from{flex:0 1 170px}#msg{flex:1 1 240px}
+.chips{display:flex;flex-wrap:wrap}.chips button{margin:0 8px 8px 0;padding:0 14px}#sent{margin:4px 0 24px;font-size:15px;min-height:1.5em}
+main{display:flex;flex-direction:column}.show #portal{display:none}
+@media(max-width:600px){.unlocked #portal{order:-1;padding:6px 0 26px}#from{flex:1 1 100%}}
+</style><h2>Post to the TV</h2>
+<form id="f"><input id="from" maxlength="20" autocomplete="off" aria-label="Your name" placeholder="Your name"><input id="msg" maxlength="140" autocomplete="off" aria-label="Message" placeholder="Dinner in 10. Shoes off."><button>Post it</button></form>
+<div class="chips" id="quick"></div><p id="sent" role="status">Messages show for three hours. The TV reads them aloud.</p>
+<h2>Take over the TV</h2><div class="chips" id="cues"></div><button class="alt" id="clear">Clear the message</button></section>
 </main><script>
 {
 const $=i=>document.getElementById(i),TZ='Europe/London',DAY=864e5;
@@ -135,7 +144,7 @@ function status(e,now){const g=dayGap(e.s,now),m=Math.ceil((e.s-now)/6e4);
   if(e.s<=now)return e.all?['TODAY','g']:[e.kind=='travel'?'EN ROUTE':'NOW ON','g'];
   if(!e.all&&m<=90)return['IN '+m+' MIN','g'];return g<1?['TODAY','y']:g==1?['TOMORROW','y']:['IN '+g+' DAYS','w']}
 function remark(e,i){const s=e.what+' '+e.where,r=e.kind=='travel'?GO:(REMARK.find(x=>x[0].test(s))||[0,ANY])[1];return r[(i+(beat>>2))%r.length]}
-function compose(){if(!L.rows)return;const now=Date.now(),R=L.rows,live=real.filter(e=>e.n>now),nJ=live.length?Math.max(2,R-live.length,Math.round(R*.35)):R,list=[];
+function compose(){if(!L.rows)return;const now=Date.now(),R=L.rows,live=real.filter(e=>e.n>now),nJ=live.length?Math.max(2,R-live.length,Math.round(R*.25)):R,list=[];
   while(slots.length<nJ)slots.push(newSlot());let r=0,j=0;const step=R/nJ;
   for(let i=0;i<R;i++){if(j<nJ&&i>=Math.floor(j*step+step*.6)||r>=live.length||r>=R-nJ)list.push(slots[j++]||null);else list.push(live[r++])}
   let prev='';
@@ -148,26 +157,55 @@ function compose(){if(!L.rows)return;const now=Date.now(),R=L.rows,live=real.fil
   const n=L.msg[0][2],p=pages(clean(text),n),k=L.msg.length,at=(beat%Math.ceil(p.length/k))*k;
   L.msg.forEach((m,i)=>{const s=p[at+i]||'';put(m,' '.repeat(Math.max(0,(n-s.length)>>1))+s,inc?'g':'y',R+i)});
   cv.setAttribute('aria-label','Departures board. '+text)}
-let deck=[];const draw1=()=>{if(!deck.length)deck=TANNOY.map((t,i)=>i).sort(()=>Math.random()-.5);return catFill(TANNOY[deck.pop()])};
+let deck=[];const near=()=>real.filter(e=>e.n>Date.now()&&e.s-Date.now()<9*DAY),nice=w=>clean(w).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase()).replace(/ V /g,' versus ').replace(/Jfk/,'J F K'),any=x=>x[Math.random()*x.length|0];
+const REALT=[(p,to,d)=>`${p} departs for ${to} ${d}. Please form an orderly queue to say goodbye.`,(p,to,d)=>`${p} leaves for ${to} ${d}. Any borrowed chargers must be returned before departure.`,(p,to,d)=>`Passenger ${p} for ${to}, ${d}. Dad would like to leave for the airport now.`];
+const EVT=[(w,d)=>`${w} is ${d}. Nobody can say they were not told.`,(w,d)=>`A reminder that ${w} is ${d}. This is reminder one of nine.`];
+function realLine(){const l=near();if(!l.length)return;const e=any(l),g=dayGap(e.s,Date.now()),d=(g<1?'today':g==1?'tomorrow':'on '+fmt(e.s,{weekday:'long'}))+(e.all?'':' at '+hm(e.s)),a=e.what.split(' > ');return a[1]?any(REALT)(nice(a[0]),nice(a[1]),d):any(EVT)(nice(e.what),d)}
+const draw1=()=>{if(Math.random()<.45){const r=realLine();if(r)return r}if(!deck.length)deck=TANNOY.map((t,i)=>i).sort(()=>Math.random()-.5);return catFill(TANNOY[deck.pop()])};
 let voice=null;const pick=()=>{const v=window.speechSynthesis?speechSynthesis.getVoices():[];voice=v.find(x=>/en.GB/i.test(x.lang)&&/female|kate|serena|google uk/i.test(x.name))||v.find(x=>/en.GB/i.test(x.lang))||v.find(x=>/^en/i.test(x.lang))};
 if(window.speechSynthesis){pick();speechSynthesis.onvoiceschanged=pick}
 function bong(){if(!sound||!ac)return;[659,523,392].forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.42;o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.28,t+.015);g.gain.exponentialRampToValueAtTime(.001,t+1.3);o.connect(g).connect(bus);o.start(t);o.stop(t+1.4)})}
 function announce(t){text=t;hold=beat+3;beat+=beat%2;compose();bong();if(sound&&window.speechSynthesis)setTimeout(()=>{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);if(voice)u.voice=voice;u.lang='en-GB';u.rate=.88;u.pitch=.95;speechSynthesis.speak(u)},1700)}
 function incident(k){inc=INCIDENTS[k===undefined?Math.random()*INCIDENTS.length|0:k].slice();inc[0]=catFill(inc[0]);text=inc[0];compose();bong();setTimeout(()=>{inc=null;text='NORMAL SERVICE HAS RESUMED. SORRY ABOUT THAT.';hold=beat+2;compose()},15000)}
 setInterval(()=>{beat++;slots.forEach((s,i)=>{if((beat+i)%2)return;if(s.i<s.a.s.length-1)s.i++;else if(++s.stay>1)slots[i]=newSlot()});
-  if(!inc){if(beat%53==0)incident();else if(beat%16==0)announce(draw1());else if(beat>hold&&beat%6==0)text=draw1()}compose()},8000);
+  if(!inc){if(beat%53==0)incident();else if(beat%16==0)announce(draw1());else if(beat>hold&&beat%6==0)text=fresh()&&beat%12==0?msgText():draw1()}compose()},8000);
 const tick=()=>{const n=Date.now();$('ln').textContent=hm(n);$('ny').textContent=hm(n,'America/New_York')};tick();setInterval(tick,1000);
+
+/* ---------- messages: encrypted with the family code, relayed by ntfy.sh ---------- */
+let message=null,topic='',mkey=null,src=null,lastAt=0;const seen=new Set(),me=Math.random().toString(36).slice(2),RELAY='https://ntfy.sh/';
+const fresh=()=>message&&Date.now()-message.at<3*36e5,msgText=()=>(message.from?message.from+': ':'')+message.text;
+function gotMessage(v,loud){message=v.text?v:null;if(!fresh()){message=null;if(loud)text=draw1();compose();return}if(loud)announce((v.from?'A message from '+v.from+'. ':'')+v.text);text=msgText();hold=beat+6;compose()}
+const play=k=>k<0?announce(draw1()):incident(k%INCIDENTS.length);
+const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u))),un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function link(code){try{
+  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(code),'PBKDF2',false,['deriveBits']),bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode('domestic-departures:messages:v1'),iterations:6e5},k,512));
+  topic='dd'+[...bits.slice(0,16)].map(x=>x.toString(16).padStart(2,'0')).join('');mkey=await crypto.subtle.importKey('raw',bits.slice(32),'AES-GCM',false,['encrypt','decrypt']);
+  $('portal').hidden=false;$('main').classList.add('unlocked');if(src)src.close();let settled=0;
+  src=new EventSource(RELAY+topic+'/sse?since=3h');src.onopen=()=>{if(!settled)settled=Date.now()+4000};
+  src.onmessage=async e=>{try{const m=JSON.parse(e.data);if(m.event!='message'||seen.has(m.id))return;seen.add(m.id);const loud=settled&&Date.now()>settled,p=un64(m.message);
+    const v=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:p.slice(0,12)},mkey,p.slice(12))));if(v.me==me)return;const at=m.time*1000;
+    if('k'in v){if(loud)play(+v.k)}else if(at>=lastAt){lastAt=at;gotMessage({text:String(v.text||''),from:String(v.from||''),at:Math.min(at,Date.now())},loud)}}catch(_){}}
+ }catch(_){say('This browser can’t open family messages.')}}
+async function send(v){$('sent').textContent='Sending';try{const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},mkey,new TextEncoder().encode(JSON.stringify({...v,me})))),all=new Uint8Array(12+ct.length);all.set(iv);all.set(ct,12);
+  const r=await fetch(RELAY+topic,{method:'POST',body:b64(all)});if(!r.ok)throw r.status;$('sent').textContent='Sent to every open board that has the family code.'}catch(x){$('sent').textContent=x==429?'Too many messages for now. Try again in a few minutes.':'That didn’t send. Check your connection and try again.'}}
+const post=t=>{const v={text:t.slice(0,140),from:$('from').value.trim().slice(0,20)};try{localStorage.from=v.from}catch(_){}lastAt=Date.now();gotMessage({...v,at:Date.now()},1);send(v)};
+try{$('from').value=localStorage.from||''}catch(_){}
+const chip=(box,t,c,f)=>{const b=document.createElement('button');b.type='button';b.className=c;b.textContent=t;b.onclick=f;$(box).append(b)};
+['Dinner is ready','Leaving in 10 minutes. Shoes on.','Who has my charger?','Kettle is on','Turn it down please','I love you all, even now'].forEach(t=>chip('quick',t,'alt',()=>post(t)));
+[['Wrong kind of gravy',0],['Who wants tea?',1],['Cat on the controls',2],['Dad found the remote',3],['Good chocolates open',4],['Visitors! Hide!',5],['Random announcement',-1]].forEach(([t,k])=>chip('cues',t,'',()=>{play(k);send({k})}));
+$('f').onsubmit=e=>{e.preventDefault();const t=$('msg').value.trim();if(t){$('msg').value='';post(t)}};$('clear').onclick=()=>post('');
+$('hop').onclick=()=>{if(!mkey){$('lock').click();say('Enter the family code to post.')}else{$('portal').scrollIntoView();$('msg').focus()}};
 
 /* ---------- real calendars: data.json is encrypted, the family code opens it ---------- */
 const mem={get(){try{return localStorage.familyCode||''}catch(_){return''}},set(v){try{localStorage.familyCode=v}catch(_){}}};
 const un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),say=t=>$('state').textContent=t;
-async function load(code,typed){if(!code)return;let d;try{const r=await fetch('data.json?'+Date.now());if(!r.ok)throw 0;d=await r.json()}catch(_){if(typed)say('No calendars have been connected yet.');return}
+async function load(code,typed){if(!code)return;let d;try{const r=await fetch('data.json?'+Date.now());if(!r.ok)throw 0;d=await r.json()}catch(_){if(typed)say('Messages are on. No calendars connected yet.');return}
   try{const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(code),'PBKDF2',false,['deriveKey']),key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:un(d.salt),iterations:d.it},k,{name:'AES-GCM',length:256},false,['decrypt']);
     const p=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un(d.iv)},key,un(d.ct))));
     pack=p;real=p.events;if(p.title){$('title').textContent=p.title}mem.set(code);$('code').className='';say('Calendars updated '+fmt(p.at,{weekday:'short',hour:'2-digit',minute:'2-digit'}));compose()}
   catch(_){say(typed?'That code didn’t work. Check it and try again.':'The saved family code no longer works. Enter the new one.')}}
-$('lock').onclick=()=>{$('code').className='on';$('pw').focus()};$('code').onsubmit=e=>{e.preventDefault();load($('pw').value.trim(),1);$('pw').value=''};
-load(mem.get());setInterval(()=>load(mem.get()),6e5);
+$('lock').onclick=()=>{$('code').className='on';$('pw').focus()};$('code').onsubmit=e=>{e.preventDefault();const c=$('pw').value.trim().toLowerCase().replace(/\s+/g,' ');if(c.length<16){say('Use at least 16 characters: four or five random words.');return}mem.set(c);$('code').className='';$('pw').value='';link(c);load(c,1)};
+if(mem.get())link(mem.get());load(mem.get());setInterval(()=>load(mem.get()),6e5);
 
 let pk;const poke=()=>{$('main').classList.add('poke');clearTimeout(pk);pk=setTimeout(()=>{if(document.activeElement!=$('pw'))$('main').classList.remove('poke')},6000)};
 for(const x of['mousemove','keydown','touchstart'])addEventListener(x,poke);

@@ -4,6 +4,10 @@ A split-flap departures board for the living-room TV. Open the site and press **
 
 Jokes live near the middle of `index.html`, under "the comedy: edit freely".
 
+## Post from a phone
+
+Open the site on the phone and on the TV, choose **Family code** on each and enter the same four or five random words. Messages are encrypted with that code and passed along by ntfy.sh, which sees only scrambled text. Anyone with the code can read and post.
+
 ## Connect real calendars (optional)
 
 The site is public, so calendar entries are encrypted before they are published. Add these under Settings > Secrets and variables > Actions:
